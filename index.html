@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="author" content="Pablo Tascón Velasco">
+    <title>Secuenciador de Ritmos</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background-color: #1a1a1a;
+            color: #f0f0f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+            min-height: 100vh;
+            box-sizing: border-box;
+        }
+
+        h1 { margin: 0 0 20px 0; color: #ff9800; text-transform: uppercase; letter-spacing: 2px; font-size: 24px; }
+
+        /* PANEL DE CONTROLES */
+        .controls-wrapper {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            background: #252525;
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid #333;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.5);
+            margin-bottom: 30px;
+            max-width: 800px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+
+        .row {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 15px;
+            align-items: flex-end;
+        }
+
+        .control-group { display: flex; flex-direction: column; gap: 5px; }
+        label { font-size: 11px; color: #888; font-weight: bold; text-transform: uppercase; }
+
+        select, input {
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #444;
+            background: #333;
+            color: white;
+            font-size: 15px;
+            min-width: 80px;
+        }
+
+        .chord-section select {
+            border-color: #ff9800;
+            color: #ff9800;
+            font-weight: bold;
+        }
+
+        button#playBtn {
+            background-color: #4CAF50;
+            border: none;
+            font-weight: bold;
+            padding: 12px 50px;
+            cursor: pointer;
+            color: white;
+            font-size: 16px;
+            border-radius: 6px;
+            transition: 0.2s;
+            box-shadow: 0 4px 0 #2e7d32;
+        }
+        button#playBtn:active { transform: translateY(4px); box-shadow: none; }
+        button#playBtn.playing { background-color: #d32f2f; box-shadow: 0 4px 0 #b71c1c; }
+
+        /* SECUENCIADOR SCROLLABLE */
+        #sequencer-wrapper {
+            width: 100%;
+            max-width: 98vw;
+            overflow-x: auto;
+            padding-bottom: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .bar-container {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 5px;
+            background: #202020;
+            padding: 15px;
+            border-radius: 10px;
+            border-left: 5px solid #ff9800;
+            min-width: min-content;
+        }
+
+        .step {
+            width: 52px;
+            height: 114px;
+            background: #303030;
+            border-radius: 6px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            cursor: pointer;
+            border: 2px solid #3d3d3d;
+            user-select: none;
+            flex-shrink: 0;
+            position: relative;
+            box-sizing: border-box;
+        }
+
+        /* Agrupación visual */
+        .step.group-start { margin-left: 15px; border-left: 2px solid #555; }
+        .step:first-child.group-start { margin-left: 0; border-left: 2px solid #3d3d3d; }
+
+        .step.active-playback {
+            background: #444;
+            border-color: #fff;
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.3);
+            z-index: 10;
+        }
+
+        .stroke {
+            font-size: 20px;
+            font-weight: bold;
+            color: #666;
+            padding: 0 6px;
+            border-radius: 4px;
+            line-height: 1.1;
+            transition: background-color 0.15s, color 0.15s;
+        }
+        .stroke:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+        }
+        .stroke[data-override="manual"] {
+            text-decoration: underline;
+            text-underline-offset: 3px;
+            background: rgba(255, 152, 0, 0.16);
+        }
+
+        .trigger {
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background: #1a1a1a;
+            border: 2px solid #444;
+            transition: all 0.08s;
+        }
+
+        .label { font-size: 12px; color: #777; font-family: monospace; font-weight: bold; }
+
+        /* ESTADOS */
+        .step[data-state="1"] .trigger { background: #03a9f4; border-color: #fff; box-shadow: 0 0 10px #03a9f4; }
+        .step[data-state="1"] .stroke { color: #03a9f4; }
+
+        .step[data-state="2"] .trigger { background: #ff5722; border-color: #fff; box-shadow: 0 0 15px #ff5722; }
+        .step[data-state="2"] .stroke { color: #ff5722; }
+
+        .hint {
+            margin-top: 8px;
+            font-size: 12px;
+            color: #888;
+            text-align: center;
+        }
+
+        .site-footer {
+            margin-top: auto;
+            padding-top: 28px;
+            font-size: 11px;
+            color: #6e6e6e;
+            text-align: center;
+            letter-spacing: 0.4px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Secuenciador de Ritmos</h1>
+
+    <div class="controls-wrapper">
+        <div class="row chord-section">
+            <div class="control-group">
+                <label>Nota Raíz</label>
+                <select id="rootNote">
+                    <option value="C">C (Do)</option>
+                    <option value="C#">C# (Do#)</option>
+                    <option value="D">D (Re)</option>
+                    <option value="D#">D# (Re#)</option>
+                    <option value="E" selected>E (Mi)</option>
+                    <option value="F">F (Fa)</option>
+                    <option value="F#">F# (Fa#)</option>
+                    <option value="G">G (Sol)</option>
+                    <option value="G#">G# (Sol#)</option>
+                    <option value="A">A (La)</option>
+                    <option value="A#">A# (La#)</option>
+                    <option value="B">B (Si)</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>Tipo</label>
+                <select id="chordType">
+                    <option value="maj" selected>Mayor</option>
+                    <option value="min">Menor</option>
+                </select>
+            </div>
+        </div>
+
+        <hr style="width: 100%; border: 0; border-top: 1px solid #444;">
+
+        <div class="row">
+            <div class="control-group">
+                <label>Compás</label>
+                <select id="timeSignature">
+                    <option value="2,4">2/4</option>
+                    <option value="3,4">3/4</option>
+                    <option value="4,4" selected>4/4</option>
+                    <option value="5,4">5/4</option>
+                    <option value="3,8">3/8</option>
+                    <option value="6,8">6/8</option>
+                    <option value="9,8">9/8</option>
+                    <option value="12,8">12/8</option>
+                </select>
+            </div>
+
+            <div class="control-group">
+                <label>División</label>
+                <select id="subdivision">
+                    <option value="2" selected>Corcheas (1/8)</option>
+                    <option value="4">Semicorcheas (1/16)</option>
+                </select>
+            </div>
+
+            <div class="control-group">
+                <label>BPM</label>
+                <input type="range" id="bpmSlider" min="40" max="220" value="90" style="width: 120px;">
+                <div id="bpmDisplay" style="text-align: center; color: #ff9800; font-weight: bold; font-size: 14px;">90</div>
+            </div>
+        </div>
+
+        <div class="row">
+            <button id="playBtn">▶ PLAY</button>
+        </div>
+        <div class="hint">Clic en el círculo para intensidad (off / suave / acento) · Clic en П/V para forzar dirección (auto → П → V)</div>
+    </div>
+
+    <div id="sequencer-wrapper">
+        <div id="grid" class="bar-container"></div>
+    </div>
+
+    <footer class="site-footer">Creado por Pablo Tascón</footer>
+
+    <script>
+        const SYMBOL_DOWN = "П";
+        const SYMBOL_UP = "V";
+
+        // --- ESTADO GLOBAL ---
+        let audioCtx;
+        let noiseBuffer = null;
+        let masterGain = null;
+        let isPlaying = false;
+        let timerID = null;
+        let rafID = null;
+        let nextNoteTime = 0.0;
+        let currentStep = 0;
+
+        let stepsData = [];
+        let strokeOverrides = []; // null = auto, 'down' = П, 'up' = V
+        let visualQueue = [];   // { step, time }
+        let lastDrawnStep = -1;
+
+        // Elementos DOM
+        const gridEl = document.getElementById('grid');
+        const playBtn = document.getElementById('playBtn');
+        const tsSelect = document.getElementById('timeSignature');
+        const subSelect = document.getElementById('subdivision');
+        const bpmSlider = document.getElementById('bpmSlider');
+        const bpmDisplay = document.getElementById('bpmDisplay');
+        const rootSelect = document.getElementById('rootNote');
+        const typeSelect = document.getElementById('chordType');
+
+        let bpm = 90;
+        let numerator = 4;
+        let denominator = 4;
+        let subMultiplier = 2;
+
+        function createNoiseBuffer(ctx) {
+            const length = Math.floor(ctx.sampleRate * 0.25);
+            const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < length; i++) {
+                data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.02));
+            }
+            return buffer;
+        }
+
+        function initAudio() {
+            if (!audioCtx) {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new Ctx();
+                noiseBuffer = createNoiseBuffer(audioCtx);
+
+                const compressor = audioCtx.createDynamicsCompressor();
+                compressor.threshold.value = -16;
+                compressor.knee.value = 18;
+                compressor.ratio.value = 4;
+                compressor.attack.value = 0.004;
+                compressor.release.value = 0.18;
+
+                masterGain = audioCtx.createGain();
+                masterGain.gain.value = 0.85;
+
+                compressor.connect(masterGain);
+                masterGain.connect(audioCtx.destination);
+                audioCtx._busInput = compressor;
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        // --- TEORÍA MUSICAL ---
+        const OPEN_STRINGS = [82.41, 110.00, 146.83, 196.00, 246.94, 329.63];
+        const NOTE_MAP = {
+            'C': 0, 'C#': 1, 'D': 2, 'D#': 3, 'E': 4, 'F': 5,
+            'F#': 6, 'G': 7, 'G#': 8, 'A': 9, 'A#': 10, 'B': 11
+        };
+        const SHAPES = {
+            'E_maj': [0, 2, 2, 1, 0, 0],
+            'E_min': [0, 2, 2, 0, 0, 0],
+            'A_maj': [-1, 0, 2, 2, 2, 0],
+            'A_min': [-1, 0, 2, 2, 1, 0]
+        };
+
+        function getChordFrequencies(root, type) {
+            const rootVal = NOTE_MAP[root];
+            let freqs = [];
+            let shapeName = '';
+            let shift = 0;
+
+            if (['E', 'F', 'F#', 'G', 'G#'].includes(root)) {
+                shapeName = (type === 'maj') ? 'E_maj' : 'E_min';
+                shift = rootVal - 4;
+                if (shift < 0) shift += 12;
+            } else {
+                shapeName = (type === 'maj') ? 'A_maj' : 'A_min';
+                shift = rootVal - 9;
+                if (shift < 0) shift += 12;
+            }
+
+            const pattern = SHAPES[shapeName];
+            pattern.forEach((fretOffset, stringIdx) => {
+                if (fretOffset === -1) {
+                    freqs.push(null);
+                } else {
+                    const totalFrets = fretOffset + shift;
+                    const f = OPEN_STRINGS[stringIdx] * Math.pow(2, totalFrets / 12);
+                    freqs.push(f);
+                }
+            });
+            return freqs;
+        }
+
+        // --- AUDIO ENGINE ORGÁNICO ---
+        function playPickTransient(time, freq, intensity, direction) {
+            if (!noiseBuffer) return;
+
+            const src = audioCtx.createBufferSource();
+            src.buffer = noiseBuffer;
+
+            const bandpass = audioCtx.createBiquadFilter();
+            bandpass.type = 'bandpass';
+            const centerFreq = direction === 'up'
+                ? Math.min(4800, freq * 6.5)
+                : Math.min(3600, freq * 5.0);
+            bandpass.frequency.setValueAtTime(centerFreq, time);
+            bandpass.Q.value = 1.4;
+
+            const pickGain = audioCtx.createGain();
+            const peak = intensity === 2 ? 0.24 : 0.12;
+            pickGain.gain.setValueAtTime(0.0001, time);
+            pickGain.gain.linearRampToValueAtTime(peak, time + 0.003);
+            pickGain.gain.exponentialRampToValueAtTime(0.0008, time + 0.032);
+
+            src.connect(bandpass);
+            bandpass.connect(pickGain);
+            pickGain.connect(audioCtx._busInput);
+
+            src.start(time);
+            src.stop(time + 0.045);
+        }
+
+        function playString(time, freq, intensity, stringIndex, direction) {
+            if (!freq) return;
+
+            playPickTransient(time, freq, intensity, direction);
+
+            const osc1 = audioCtx.createOscillator();
+            const osc2 = audioCtx.createOscillator();
+            const osc2Gain = audioCtx.createGain();
+            const filter = audioCtx.createBiquadFilter();
+            const bodyShelf = audioCtx.createBiquadFilter();
+            const env = audioCtx.createGain();
+
+            osc1.type = 'sawtooth';
+            osc1.frequency.setValueAtTime(freq, time);
+
+            osc2.type = 'triangle';
+            osc2.frequency.setValueAtTime(freq * 2, time);
+            osc2.detune.setValueAtTime((stringIndex - 2.5) * 3.5, time);
+            osc2Gain.gain.value = 0.22;
+
+            filter.type = 'lowpass';
+            const startCutoff = intensity === 2
+                ? Math.min(5200, freq * 9.5)
+                : Math.min(3400, freq * 6.5);
+            const endCutoff = Math.max(220, freq * 1.4);
+            filter.Q.setValueAtTime(intensity === 2 ? 2.2 : 1.3, time);
+            filter.frequency.setValueAtTime(startCutoff, time);
+            filter.frequency.exponentialRampToValueAtTime(endCutoff, time + 0.45);
+
+            bodyShelf.type = 'peaking';
+            bodyShelf.frequency.setValueAtTime(240, time);
+            bodyShelf.Q.setValueAtTime(1.1, time);
+            bodyShelf.gain.setValueAtTime(intensity === 2 ? 3.5 : 1.8, time);
+
+            const ringDuration = 2.6;
+            const trebleAtten = 1 - (stringIndex * 0.06);
+            const baseVol = (intensity === 2 ? 0.14 : 0.075) * trebleAtten;
+
+            env.gain.setValueAtTime(0.0001, time);
+            env.gain.linearRampToValueAtTime(baseVol, time + 0.012);
+            env.gain.exponentialRampToValueAtTime(baseVol * 0.45, time + 0.18);
+            env.gain.exponentialRampToValueAtTime(0.0008, time + ringDuration);
+
+            osc1.connect(filter);
+            osc2.connect(osc2Gain);
+            osc2Gain.connect(filter);
+
+            filter.connect(bodyShelf);
+            bodyShelf.connect(env);
+            env.connect(audioCtx._busInput);
+
+            osc1.start(time);
+            osc2.start(time);
+            osc1.stop(time + ringDuration + 0.08);
+            osc2.stop(time + ringDuration + 0.08);
+        }
+
+        function strumGuitar(time, chordFreqs, intensity, direction) {
+            const strumSpeed = intensity === 2 ? 0.014 : 0.026;
+            const entries = chordFreqs
+                .map((freq, idx) => ({ freq, idx }))
+                .filter(item => item.freq !== null);
+
+            if (direction === 'up') {
+                entries.reverse();
+            }
+
+            entries.forEach((item, pos) => {
+                playString(time + pos * strumSpeed, item.freq, intensity, item.idx, direction);
+            });
+        }
+
+        // --- LÓGICA DE DIRECCIÓN DE PÚA ---
+        function getAutoDirectionForStep(index) {
+            let stepsPerGroup;
+            if (denominator === 8) {
+                stepsPerGroup = (subMultiplier === 2) ? 3 : 6;
+            } else {
+                stepsPerGroup = subMultiplier;
+            }
+            const localIndex = index % stepsPerGroup;
+            return (localIndex % 2 === 0) ? 'down' : 'up';
+        }
+
+        function getDirectionForStep(index) {
+            const override = strokeOverrides[index];
+            if (override === 'down' || override === 'up') {
+                return override;
+            }
+            return getAutoDirectionForStep(index);
+        }
+
+        function updateStrokeElement(stepIndex) {
+            const el = document.getElementById(`step-${stepIndex}`);
+            if (!el) return;
+            const strokeEl = el.querySelector('.stroke');
+            if (!strokeEl) return;
+
+            const dir = getDirectionForStep(stepIndex);
+            const isManual = strokeOverrides[stepIndex] !== null;
+
+            strokeEl.innerText = (dir === 'down') ? SYMBOL_DOWN : SYMBOL_UP;
+            strokeEl.dataset.override = isManual ? 'manual' : 'auto';
+            strokeEl.title = isManual
+                ? `Dirección manual (${dir === 'down' ? 'abajo' : 'arriba'}) · Clic para volver a auto`
+                : `Dirección automática (${dir === 'down' ? 'abajo' : 'arriba'}) · Clic para sobrescribir`;
+        }
+
+        // --- SCHEDULER + RAF ---
+        function scheduleNote(stepNumber, time) {
+            visualQueue.push({ step: stepNumber, time });
+
+            const val = stepsData[stepNumber];
+            if (val > 0) {
+                const root = rootSelect.value;
+                const type = typeSelect.value;
+                const freqs = getChordFrequencies(root, type);
+                const dir = getDirectionForStep(stepNumber);
+                strumGuitar(time, freqs, val, dir);
+            }
+        }
+
+        function nextNote() {
+            const secondsPerPulse = 60.0 / bpm;
+            let stepDuration;
+
+            if (denominator === 8) {
+                stepDuration = (subMultiplier === 2) ? secondsPerPulse / 3 : secondsPerPulse / 6;
+            } else {
+                stepDuration = secondsPerPulse / subMultiplier;
+            }
+
+            nextNoteTime += stepDuration;
+            currentStep++;
+            if (currentStep >= stepsData.length) currentStep = 0;
+        }
+
+        function scheduler() {
+            while (nextNoteTime < audioCtx.currentTime + 0.1) {
+                scheduleNote(currentStep, nextNoteTime);
+                nextNote();
+            }
+            timerID = setTimeout(scheduler, 25);
+        }
+
+        function drawFrame() {
+            if (!isPlaying || !audioCtx) return;
+
+            const now = audioCtx.currentTime;
+            let dueEvent = null;
+
+            while (visualQueue.length > 0 && visualQueue[0].time <= now + 0.008) {
+                dueEvent = visualQueue.shift();
+            }
+
+            if (dueEvent && dueEvent.step !== lastDrawnStep) {
+                if (lastDrawnStep !== -1) {
+                    const prev = document.getElementById(`step-${lastDrawnStep}`);
+                    if (prev) prev.classList.remove('active-playback');
+                }
+                const current = document.getElementById(`step-${dueEvent.step}`);
+                if (current) current.classList.add('active-playback');
+                lastDrawnStep = dueEvent.step;
+            }
+
+            rafID = requestAnimationFrame(drawFrame);
+        }
+
+        // --- RENDER ---
+        function renderSequencer() {
+            gridEl.innerHTML = '';
+            stepsData = [];
+            strokeOverrides = [];
+            visualQueue = [];
+            lastDrawnStep = -1;
+
+            const tsParts = tsSelect.value.split(',');
+            numerator = parseInt(tsParts[0], 10);
+            denominator = parseInt(tsParts[1], 10);
+            subMultiplier = parseInt(subSelect.value, 10);
+
+            let totalSteps = (denominator === 8)
+                ? numerator * (subMultiplier / 2)
+                : numerator * subMultiplier;
+            totalSteps = Math.ceil(totalSteps);
+
+            for (let i = 0; i < totalSteps; i++) {
+                stepsData.push(0);
+                strokeOverrides.push(null);
+
+                const stepEl = document.createElement('div');
+                stepEl.className = 'step';
+                stepEl.id = `step-${i}`;
+                stepEl.dataset.state = 0;
+
+                let isGroupStart = false;
+                if (i > 0) {
+                    if (denominator === 8) {
+                        const groupSize = (subMultiplier === 2) ? 3 : 6;
+                        if (i % groupSize === 0) isGroupStart = true;
+                    } else {
+                        if (i % subMultiplier === 0) isGroupStart = true;
+                    }
+                }
+                if (isGroupStart) stepEl.classList.add('group-start');
+
+                const strokeEl = document.createElement('div');
+                strokeEl.className = 'stroke';
+                strokeEl.dataset.override = 'auto';
+                const dir = getAutoDirectionForStep(i);
+                strokeEl.innerText = (dir === 'down') ? SYMBOL_DOWN : SYMBOL_UP;
+
+                strokeEl.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const curr = strokeOverrides[i];
+                    if (curr === null) strokeOverrides[i] = 'down';
+                    else if (curr === 'down') strokeOverrides[i] = 'up';
+                    else strokeOverrides[i] = null;
+                    updateStrokeElement(i);
+                });
+
+                const triggerEl = document.createElement('div');
+                triggerEl.className = 'trigger';
+
+                const labelEl = document.createElement('div');
+                labelEl.className = 'label';
+
+                let txt = '';
+                if (denominator === 8) {
+                    txt = i + 1;
+                } else {
+                    const beat = Math.floor(i / subMultiplier) + 1;
+                    const rem = i % subMultiplier;
+                    if (subMultiplier === 1) txt = beat;
+                    else if (subMultiplier === 2) txt = (rem === 0) ? beat : '&';
+                    else if (subMultiplier === 4) {
+                        if (rem === 0) txt = beat;
+                        else if (rem === 1) txt = 'e';
+                        else if (rem === 2) txt = '&';
+                        else txt = 'a';
+                    }
+                }
+                labelEl.innerText = txt;
+
+                stepEl.appendChild(strokeEl);
+                stepEl.appendChild(triggerEl);
+                stepEl.appendChild(labelEl);
+
+                stepEl.onclick = () => {
+                    const val = (stepsData[i] + 1) % 3;
+                    stepsData[i] = val;
+                    stepEl.dataset.state = val;
+                };
+
+                gridEl.appendChild(stepEl);
+                updateStrokeElement(i);
+            }
+        }
+
+        function stopPlayback() {
+            isPlaying = false;
+            clearTimeout(timerID);
+            if (rafID) cancelAnimationFrame(rafID);
+            rafID = null;
+            visualQueue = [];
+            lastDrawnStep = -1;
+            playBtn.innerText = "▶ PLAY";
+            playBtn.classList.remove('playing');
+            document.querySelectorAll('.active-playback').forEach(e => e.classList.remove('active-playback'));
+        }
+
+        playBtn.addEventListener('click', () => {
+            initAudio();
+            if (isPlaying) {
+                stopPlayback();
+            } else {
+                isPlaying = true;
+                currentStep = 0;
+                visualQueue = [];
+                lastDrawnStep = -1;
+                nextNoteTime = audioCtx.currentTime + 0.08;
+                scheduler();
+                rafID = requestAnimationFrame(drawFrame);
+                playBtn.innerText = "■ STOP";
+                playBtn.classList.add('playing');
+            }
+        });
+
+        bpmSlider.addEventListener('input', (e) => {
+            bpm = parseInt(e.target.value, 10);
+            bpmDisplay.innerText = bpm;
+        });
+
+        [tsSelect, subSelect].forEach(el => el.addEventListener('change', () => {
+            if (isPlaying) stopPlayback();
+            renderSequencer();
+        }));
+
+        window.addEventListener('load', renderSequencer);
+    </script>
+</body>
+</html>
